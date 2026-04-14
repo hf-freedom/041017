@@ -39,10 +39,20 @@ export interface DayPlan {
 
 export type HandleUncompletedType = 'postpone' | 'discard'
 
+export interface LockedDate {
+  dayOfWeek: number
+}
+
+export interface GoalLockedDates {
+  goalId: string
+  lockedDates: LockedDate[]
+}
+
 export interface AppState {
   goals: Goal[]
   phases: Phase[]
   weekPlans: WeekPlan[]
   dayPlans: DayPlan[]
   currentDate: string
+  goalLockedDates: GoalLockedDates[]
 }
