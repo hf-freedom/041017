@@ -64,15 +64,21 @@ const isOverdue = (date: string) => {
         v-for="day in weekDays"
         :key="day.date"
         class="day-column"
-        :class="{ 'today': day.isToday }"
+        :class="{ 'today': day.isToday, 'locked': day.isLocked }"
       >
-        <div class="day-header">
+        <div class="day-header" :class="{ 'locked-header': day.isLocked }">
           <div class="day-weekday">{{ dayjs(day.date).format('ddd') }}</div>
           <div class="day-date">{{ dayjs(day.date).format('M/D') }}</div>
           <div v-if="day.isToday" class="today-badge">今天</div>
+          <div v-if="day.isLocked" class="locked-badge">🔒 休息</div>
         </div>
         
         <div class="day-plans">
+          <div v-if="day.isLocked" class="locked-plan">
+            <div style="font-size: 40px; margin-bottom: 8px;">🛌</div>
+            <div style="color: #9ca3af; font-size: 13px;">今日休息</div>
+          </div>
+          
           <div
             v-for="plan in day.plans"
             :key="plan.id"
@@ -116,7 +122,7 @@ const isOverdue = (date: string) => {
             </div>
           </div>
           
-          <div v-if="day.plans.length === 0" class="empty-plan">
+          <div v-if="!day.isLocked && day.plans.length === 0" class="empty-plan">
             暂无计划
           </div>
         </div>
@@ -169,11 +175,34 @@ const isOverdue = (date: string) => {
   box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.2);
 }
 
+.day-column.locked {
+  border-color: #f59e0b;
+  opacity: 0.85;
+}
+
 .day-header {
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   color: white;
   padding: 12px;
   text-align: center;
+}
+
+.day-header.locked-header {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+}
+
+.locked-badge {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.2);
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.locked-plan {
+  text-align: center;
+  padding: 20px 10px;
 }
 
 .day-weekday {
