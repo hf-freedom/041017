@@ -4,6 +4,8 @@ import GoalList from './components/GoalList.vue'
 import Statistics from './components/Statistics.vue'
 import WeekKanban from './components/WeekKanban.vue'
 import DateSetting from './components/DateSetting.vue'
+import DateLock from './components/DateLock.vue'
+import TaskReplan from './components/TaskReplan.vue'
 </script>
 
 <template>
@@ -19,6 +21,8 @@ import DateSetting from './components/DateSetting.vue'
       <Statistics />
       <GoalForm />
       <GoalList />
+      <DateLock />
+      <TaskReplan />
       <WeekKanban />
 
       <div class="card" style="background: linear-gradient(135deg, #667eea15 0%, #764ba215 100%);">
@@ -28,6 +32,8 @@ import DateSetting from './components/DateSetting.vue'
           <li>在看板中点击"完成"按钮标记任务完成状态</li>
           <li>过期未完成的任务可以选择"顺延到下一天"或"废弃任务"</li>
           <li>右上角可以设置"今天"的日期，方便回溯或提前规划</li>
+          <li><strong>日期锁定</strong>：选择每周不需要学习的日期（如周末），锁定后这些日期将显示为不可用</li>
+          <li><strong>任务重新规划</strong>：选择目标任务，调整每日学习时长，系统会自动重新分配后续计划</li>
           <li>所有数据自动保存到浏览器本地存储中</li>
         </ul>
       </div>
