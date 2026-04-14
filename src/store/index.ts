@@ -1,8 +1,18 @@
 import { reactive, computed } from 'vue'
 import dayjs from 'dayjs'
-import type { AppState, Goal, Phase, WeekPlan, DayPlan, HandleUncompletedType } from '../types'
+import type { AppState, Goal, Phase, WeekPlan, DayPlan, HandleUncompletedType, DateLock } from '../types'
 
 const STORAGE_KEY = 'study-plan-data'
+
+const DEFAULT_DATE_LOCKS: DateLock[] = [
+  { id: 'lock-0', dayOfWeek: 0, enabled: false, label: '周日' },
+  { id: 'lock-1', dayOfWeek: 1, enabled: false, label: '周一' },
+  { id: 'lock-2', dayOfWeek: 2, enabled: false, label: '周二' },
+  { id: 'lock-3', dayOfWeek: 3, enabled: false, label: '周三' },
+  { id: 'lock-4', dayOfWeek: 4, enabled: false, label: '周四' },
+  { id: 'lock-5', dayOfWeek: 5, enabled: false, label: '周五' },
+  { id: 'lock-6', dayOfWeek: 6, enabled: false, label: '周六' }
+]
 
 function loadState(): Partial<AppState> {
   try {
@@ -24,13 +34,34 @@ const state = reactive<AppState>({
   phases: savedState.phases || [],
   weekPlans: savedState.weekPlans || [],
   dayPlans: savedState.dayPlans || [],
-  currentDate: savedState.currentDate || dayjs().format('YYYY-MM-DD')
+  currentDate: savedState.currentDate || dayjs().format('YYYY-MM-DD'),
+  dateLocks: savedState.dateLocks || DEFAULT_DATE_LOCKS
 })
 
 export function useStore() {
   const setCurrentDate = (date: string) => {
     state.currentDate = date
     saveState(state)
+  }
+
+  const isDateLocked = (date: string): boolean => {
+    const dayOfWeek = dayjs(date).day()
+    const lock = state.dateLocks.find(l => l.dayOfWeek === dayOfWeek)
+    return lock?.enabled || false
+  }
+
+  const getNextAvailableDate = (fromDate: string): string => {
+    let checkDate = dayjs(fromDate).add(1, 'day')
+    let maxIterations = 365
+    while (maxIterations > 0) {
+      const dateStr = checkDate.format('YYYY-MM-DD')
+      if (!isDateLocked(dateStr)) {
+        return dateStr
+      }
+      checkDate = checkDate.add(1, 'day')
+      maxIterations--
+    }
+    return checkDate.format('YYYY-MM-DD')
   }
 
   const createGoal = (name: string, totalHours: number, totalDays: number, startDate: string) => {
@@ -48,55 +79,101 @@ export function useStore() {
     saveState(state)
   }
 
+  const getFirstAvailableDate = (fromDate: string): string => {
+    let checkDate = dayjs(fromDate)
+    let maxIterations = 365
+    while (maxIterations > 0) {
+      const dateStr = checkDate.format('YYYY-MM-DD')
+      if (!isDateLocked(dateStr)) {
+        return dateStr
+      }
+      checkDate = checkDate.add(1, 'day')
+      maxIterations--
+    }
+    return checkDate.format('YYYY-MM-DD')
+  }
+
   const splitGoal = (goal: Goal) => {
-    const phaseCount = Math.ceil(goal.totalDays / 30)
-    const weekCount = Math.ceil(goal.totalDays / 7)
     const hoursPerDay = goal.totalHours / goal.totalDays
     
+    const phaseCount = Math.ceil(goal.totalDays / 30)
     for (let i = 0; i < phaseCount; i++) {
-      const phaseStart = dayjs(goal.startDate).add(i * 30, 'day')
-      const phaseEnd = dayjs(phaseStart).add(29, 'day')
-      const phaseDays = Math.min(30, dayjs(goal.startDate).add(goal.totalDays - 1, 'day').diff(phaseStart, 'day') + 1)
       const phase: Phase = {
         id: `phase-${goal.id}-${i}`,
         goalId: goal.id,
         name: `阶段${i + 1}`,
         phaseNumber: i + 1,
-        startDate: phaseStart.format('YYYY-MM-DD'),
-        endDate: phaseEnd.format('YYYY-MM-DD'),
-        totalHours: Math.round(hoursPerDay * phaseDays * 10) / 10
+        startDate: '',
+        endDate: '',
+        totalHours: 0
       }
       state.phases.push(phase)
     }
 
+    const weekCount = Math.ceil(goal.totalDays / 7)
     for (let i = 0; i < weekCount; i++) {
-      const weekStart = dayjs(goal.startDate).add(i * 7, 'day')
-      const weekEnd = dayjs(weekStart).add(6, 'day')
-      const weekDays = Math.min(7, dayjs(goal.startDate).add(goal.totalDays - 1, 'day').diff(weekStart, 'day') + 1)
-      const phaseId = `phase-${goal.id}-${Math.floor(i / 4)}`
       const weekPlan: WeekPlan = {
         id: `week-${goal.id}-${i}`,
         goalId: goal.id,
-        phaseId,
+        phaseId: `phase-${goal.id}-${Math.floor(i / 4)}`,
         weekNumber: i + 1,
-        startDate: weekStart.format('YYYY-MM-DD'),
-        endDate: weekEnd.format('YYYY-MM-DD'),
-        totalHours: Math.round(hoursPerDay * weekDays * 10) / 10
+        startDate: '',
+        endDate: '',
+        totalHours: 0
       }
       state.weekPlans.push(weekPlan)
+    }
 
-      for (let d = 0; d < weekDays; d++) {
-        const dayDate = dayjs(weekStart).add(d, 'day')
-        const dayPlan: DayPlan = {
-          id: `day-${goal.id}-${i}-${d}`,
-          goalId: goal.id,
-          weekId: weekPlan.id,
-          date: dayDate.format('YYYY-MM-DD'),
-          hours: Math.round(hoursPerDay * 10) / 10,
-          status: 'pending'
-        }
-        state.dayPlans.push(dayPlan)
+    let currentDate = dayjs(getFirstAvailableDate(goal.startDate))
+    const dayPlans: DayPlan[] = []
+    
+    for (let i = 0; i < goal.totalDays; i++) {
+      while (isDateLocked(currentDate.format('YYYY-MM-DD'))) {
+        currentDate = currentDate.add(1, 'day')
       }
+      
+      const weekIndex = Math.floor(i / 7)
+      const weekPlan = state.weekPlans.find(w => w.goalId === goal.id && w.weekNumber === weekIndex + 1)
+      
+      const dayPlan: DayPlan = {
+        id: `day-${goal.id}-${i}-${Date.now()}`,
+        goalId: goal.id,
+        weekId: weekPlan?.id || '',
+        date: currentDate.format('YYYY-MM-DD'),
+        hours: Math.round(hoursPerDay * 10) / 10,
+        status: 'pending'
+      }
+      dayPlans.push(dayPlan)
+      currentDate = currentDate.add(1, 'day')
+    }
+    
+    state.dayPlans.push(...dayPlans)
+    
+    const phases = state.phases.filter(p => p.goalId === goal.id).sort((a, b) => a.phaseNumber - b.phaseNumber)
+    const weeks = state.weekPlans.filter(w => w.goalId === goal.id).sort((a, b) => a.weekNumber - b.weekNumber)
+    
+    for (let i = 0; i < phases.length; i++) {
+      const startIdx = i * 30
+      const endIdx = Math.min(startIdx + 30, dayPlans.length) - 1
+      if (startIdx < dayPlans.length) {
+        phases[i].startDate = dayPlans[startIdx].date
+        phases[i].endDate = dayPlans[Math.min(endIdx, dayPlans.length - 1)].date
+        phases[i].totalHours = Math.round(hoursPerDay * (endIdx - startIdx + 1) * 10) / 10
+      }
+    }
+    
+    for (let i = 0; i < weeks.length; i++) {
+      const startIdx = i * 7
+      const endIdx = Math.min(startIdx + 7, dayPlans.length) - 1
+      if (startIdx < dayPlans.length) {
+        weeks[i].startDate = dayPlans[startIdx].date
+        weeks[i].endDate = dayPlans[Math.min(endIdx, dayPlans.length - 1)].date
+        weeks[i].totalHours = Math.round(hoursPerDay * (endIdx - startIdx + 1) * 10) / 10
+      }
+    }
+    
+    if (dayPlans.length > 0) {
+      goal.startDate = dayPlans[0].date
     }
   }
 
@@ -169,6 +246,232 @@ export function useStore() {
     saveState(state)
   }
 
+  const toggleDateLock = (dayOfWeek: number) => {
+    const lock = state.dateLocks.find(l => l.dayOfWeek === dayOfWeek)
+    if (lock) {
+      const wasEnabled = lock.enabled
+      lock.enabled = !lock.enabled
+      
+      if (!wasEnabled && lock.enabled) {
+        rescheduleTasksForDateLock(dayOfWeek)
+      }
+      
+      saveState(state)
+    }
+  }
+
+  const rescheduleTasksForDateLock = (lockedDayOfWeek: number) => {
+    const goals = state.goals
+    
+    for (const goal of goals) {
+      const lockedPlans = state.dayPlans.filter(d => 
+        d.goalId === goal.id && 
+        d.status === 'pending' &&
+        dayjs(d.date).day() === lockedDayOfWeek
+      )
+      
+      if (lockedPlans.length === 0) continue
+      
+      for (const lockedPlan of lockedPlans) {
+        const newDate = getNextAvailableDate(lockedPlan.date)
+        const oldDate = lockedPlan.date
+        
+        const affectedPlans = state.dayPlans.filter(d => 
+          d.goalId === goal.id && 
+          d.status === 'pending' &&
+          d.date > oldDate
+        ).sort((a, b) => dayjs(a.date).diff(dayjs(b.date)))
+        
+        lockedPlan.date = newDate
+        
+        for (const plan of affectedPlans) {
+          if (dayjs(plan.date).isBefore(dayjs(newDate)) || plan.date === newDate) {
+            const nextDate = getNextAvailableDate(plan.date)
+            plan.date = nextDate
+          }
+        }
+      }
+      
+      updateGoalDates(goal.id)
+    }
+  }
+
+  const updateGoalDates = (goalId: string) => {
+    const goalPlans = state.dayPlans
+      .filter(d => d.goalId === goalId)
+      .sort((a, b) => dayjs(a.date).diff(dayjs(b.date)))
+    
+    if (goalPlans.length === 0) return
+    
+    const goal = state.goals.find(g => g.id === goalId)
+    if (goal) {
+      goal.startDate = goalPlans[0].date
+      goal.totalDays = goalPlans.length
+    }
+    
+    const phases = state.phases.filter(p => p.goalId === goalId).sort((a, b) => a.phaseNumber - b.phaseNumber)
+    const weeks = state.weekPlans.filter(w => w.goalId === goalId).sort((a, b) => a.weekNumber - b.weekNumber)
+    
+    const pendingPlans = goalPlans.filter(p => p.status === 'pending')
+    const daysPerPhase = 30
+    const daysPerWeek = 7
+    
+    for (let i = 0; i < pendingPlans.length; i++) {
+      const plan = pendingPlans[i]
+      const weekIndex = Math.floor(i / daysPerWeek)
+      const phaseIndex = Math.floor(i / daysPerPhase)
+      
+      if (weeks[weekIndex]) {
+        plan.weekId = weeks[weekIndex].id
+      }
+    }
+    
+    let planIndex = 0
+    for (const phase of phases) {
+      const startIdx = (phase.phaseNumber - 1) * daysPerPhase
+      const endIdx = Math.min(startIdx + daysPerPhase, pendingPlans.length)
+      if (startIdx < pendingPlans.length) {
+        phase.startDate = pendingPlans[startIdx].date
+        phase.endDate = pendingPlans[Math.min(endIdx - 1, pendingPlans.length - 1)].date
+      }
+    }
+    
+    planIndex = 0
+    for (const week of weeks) {
+      const startIdx = (week.weekNumber - 1) * daysPerWeek
+      const endIdx = Math.min(startIdx + daysPerWeek, pendingPlans.length)
+      if (startIdx < pendingPlans.length) {
+        week.startDate = pendingPlans[startIdx].date
+        week.endDate = pendingPlans[Math.min(endIdx - 1, pendingPlans.length - 1)].date
+      }
+    }
+  }
+
+  const setDateLock = (dayOfWeek: number, enabled: boolean) => {
+    const lock = state.dateLocks.find(l => l.dayOfWeek === dayOfWeek)
+    if (lock) {
+      lock.enabled = enabled
+      saveState(state)
+    }
+  }
+
+  const getLockedDays = computed(() => {
+    return state.dateLocks.filter(l => l.enabled).map(l => l.dayOfWeek)
+  })
+
+  const replanTask = (goalId: string, newHoursPerDay: number) => {
+    const goal = state.goals.find(g => g.id === goalId)
+    if (!goal || newHoursPerDay <= 0) return
+
+    const pendingPlans = state.dayPlans
+      .filter(d => d.goalId === goalId && d.status === 'pending')
+      .sort((a, b) => dayjs(a.date).diff(dayjs(b.date)))
+
+    if (pendingPlans.length === 0) return
+
+    const totalHours = pendingPlans.reduce((sum, p) => sum + p.hours, 0)
+    const newDaysCount = Math.ceil(totalHours / newHoursPerDay)
+    
+    const firstPendingDate = pendingPlans[0].date
+    const existingPendingIds = new Set(pendingPlans.map(p => p.id))
+    
+    state.dayPlans = state.dayPlans.filter(d => !existingPendingIds.has(d.id))
+    
+    const newPlans: DayPlan[] = []
+    let currentDate = dayjs(firstPendingDate)
+    let remainingHours = totalHours
+    
+    for (let i = 0; i < newDaysCount; i++) {
+      while (isDateLocked(currentDate.format('YYYY-MM-DD'))) {
+        currentDate = currentDate.add(1, 'day')
+      }
+      
+      const hoursForDay = Math.min(newHoursPerDay, remainingHours)
+      const planId = `day-${goalId}-replan-${i}-${Date.now()}`
+      
+      const weekNumber = Math.floor(i / 7) + 1
+      const weekId = `week-${goalId}-${weekNumber - 1}`
+      
+      newPlans.push({
+        id: planId,
+        goalId: goalId,
+        weekId: weekId,
+        date: currentDate.format('YYYY-MM-DD'),
+        hours: Math.round(hoursForDay * 10) / 10,
+        status: 'pending'
+      })
+      
+      remainingHours -= hoursForDay
+      currentDate = currentDate.add(1, 'day')
+    }
+    
+    state.dayPlans.push(...newPlans)
+    
+    goal.totalDays = state.dayPlans.filter(d => d.goalId === goalId).length
+    goal.totalHours = totalHours
+    
+    updateGoalDates(goalId)
+    
+    saveState(state)
+  }
+
+  const replanTaskFromDay = (goalId: string, fromDate: string, newHoursPerDay: number) => {
+    const goal = state.goals.find(g => g.id === goalId)
+    if (!goal || newHoursPerDay <= 0) return
+
+    const beforePlans = state.dayPlans
+      .filter(d => d.goalId === goalId && d.status !== 'pending')
+      .sort((a, b) => dayjs(a.date).diff(dayjs(b.date)))
+
+    const pendingPlans = state.dayPlans
+      .filter(d => d.goalId === goalId && d.status === 'pending' && d.date >= fromDate)
+      .sort((a, b) => dayjs(a.date).diff(dayjs(b.date)))
+
+    if (pendingPlans.length === 0) return
+
+    const totalHours = pendingPlans.reduce((sum, p) => sum + p.hours, 0)
+    const newDaysCount = Math.ceil(totalHours / newHoursPerDay)
+    
+    const existingPendingIds = new Set(pendingPlans.map(p => p.id))
+    state.dayPlans = state.dayPlans.filter(d => !existingPendingIds.has(d.id))
+    
+    const newPlans: DayPlan[] = []
+    let currentDate = dayjs(fromDate)
+    let remainingHours = totalHours
+    
+    for (let i = 0; i < newDaysCount; i++) {
+      while (isDateLocked(currentDate.format('YYYY-MM-DD'))) {
+        currentDate = currentDate.add(1, 'day')
+      }
+      
+      const hoursForDay = Math.min(newHoursPerDay, remainingHours)
+      const planId = `day-${goalId}-replan-${i}-${Date.now()}`
+      
+      const weekNumber = Math.floor(i / 7) + 1
+      const weekId = `week-${goalId}-${weekNumber - 1}`
+      
+      newPlans.push({
+        id: planId,
+        goalId: goalId,
+        weekId: weekId,
+        date: currentDate.format('YYYY-MM-DD'),
+        hours: Math.round(hoursForDay * 10) / 10,
+        status: 'pending'
+      })
+      
+      remainingHours -= hoursForDay
+      currentDate = currentDate.add(1, 'day')
+    }
+    
+    state.dayPlans.push(...newPlans)
+    
+    goal.totalDays = state.dayPlans.filter(d => d.goalId === goalId).length
+    
+    updateGoalDates(goalId)
+    
+    saveState(state)
+  }
+
   const getGoalStats = computed(() => {
     const totalHours = state.dayPlans.reduce((sum, d) => sum + d.hours, 0)
     const completedHours = state.dayPlans.filter(d => d.status === 'completed').reduce((sum, d) => sum + d.hours, 0)
@@ -208,10 +511,17 @@ export function useStore() {
       days.push({
         date,
         plans: getDayPlansByDate(date),
-        isToday: date === state.currentDate
+        isToday: date === state.currentDate,
+        isLocked: isDateLocked(date)
       })
     }
     return days
+  }
+
+  const getGoalPendingPlans = (goalId: string) => {
+    return state.dayPlans
+      .filter(d => d.goalId === goalId && d.status === 'pending')
+      .sort((a, b) => dayjs(a.date).diff(dayjs(b.date)))
   }
 
   return {
@@ -223,6 +533,14 @@ export function useStore() {
     setCurrentDate,
     getGoalStats,
     getDayPlansByDate,
-    getWeekPlans
+    getWeekPlans,
+    toggleDateLock,
+    setDateLock,
+    isDateLocked,
+    getLockedDays,
+    replanTask,
+    replanTaskFromDay,
+    getGoalPendingPlans,
+    getNextAvailableDate
   }
 }

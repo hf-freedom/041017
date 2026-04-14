@@ -64,61 +64,70 @@ const isOverdue = (date: string) => {
         v-for="day in weekDays"
         :key="day.date"
         class="day-column"
-        :class="{ 'today': day.isToday }"
+        :class="{ 'today': day.isToday, 'locked': day.isLocked }"
       >
-        <div class="day-header">
+        <div class="day-header" :class="{ 'locked-header': day.isLocked }">
           <div class="day-weekday">{{ dayjs(day.date).format('ddd') }}</div>
           <div class="day-date">{{ dayjs(day.date).format('M/D') }}</div>
           <div v-if="day.isToday" class="today-badge">今天</div>
+          <div v-if="day.isLocked" class="locked-badge">🔒 已锁定</div>
         </div>
         
         <div class="day-plans">
-          <div
-            v-for="plan in day.plans"
-            :key="plan.id"
-            class="plan-card"
-            :style="getStatusStyle(plan.status)"
-          >
-            <div class="plan-hours">{{ plan.hours }}h</div>
-            <div class="plan-status">{{ getStatusText(plan.status) }}</div>
-            
-            <div class="plan-actions" v-if="plan.status === 'pending'">
-              <button
-                @click="toggleComplete(plan.id, plan.status)"
-                class="btn btn-success"
-                style="padding: 6px 8px; font-size: 12px; width: 100%;"
-              >
-                ✅ 标记完成
-              </button>
-              <button
-                @click="openHandleModal(plan.id, day.date)"
-                class="btn btn-warning"
-                style="padding: 6px 8px; font-size: 12px; width: 100%; margin-top: 6px;"
-              >
-                ❌ 未完成处理
-              </button>
-            </div>
-            
-            <div v-else-if="plan.status === 'completed'">
-              <button
-                @click="toggleComplete(plan.id, plan.status)"
-                class="btn btn-secondary"
-                style="padding: 6px 8px; font-size: 12px; width: 100%;"
-              >
-                🔄 撤销完成
-              </button>
-            </div>
-
-            <div v-else>
-              <div style="text-align: center; font-size: 12px; color: #9ca3af; padding: 4px;">
-                已跳过/已顺延
-              </div>
-            </div>
+          <div v-if="day.isLocked" class="locked-notice">
+            <div class="locked-icon">🔒</div>
+            <div class="locked-text">此日期已锁定</div>
+            <div class="locked-hint">不安排学习任务</div>
           </div>
           
-          <div v-if="day.plans.length === 0" class="empty-plan">
-            暂无计划
-          </div>
+          <template v-else>
+            <div
+              v-for="plan in day.plans"
+              :key="plan.id"
+              class="plan-card"
+              :style="getStatusStyle(plan.status)"
+            >
+              <div class="plan-hours">{{ plan.hours }}h</div>
+              <div class="plan-status">{{ getStatusText(plan.status) }}</div>
+              
+              <div class="plan-actions" v-if="plan.status === 'pending'">
+                <button
+                  @click="toggleComplete(plan.id, plan.status)"
+                  class="btn btn-success"
+                  style="padding: 6px 8px; font-size: 12px; width: 100%;"
+                >
+                  ✅ 标记完成
+                </button>
+                <button
+                  @click="openHandleModal(plan.id, day.date)"
+                  class="btn btn-warning"
+                  style="padding: 6px 8px; font-size: 12px; width: 100%; margin-top: 6px;"
+                >
+                  ❌ 未完成处理
+                </button>
+              </div>
+              
+              <div v-else-if="plan.status === 'completed'">
+                <button
+                  @click="toggleComplete(plan.id, plan.status)"
+                  class="btn btn-secondary"
+                  style="padding: 6px 8px; font-size: 12px; width: 100%;"
+                >
+                  🔄 撤销完成
+                </button>
+              </div>
+
+              <div v-else>
+                <div style="text-align: center; font-size: 12px; color: #9ca3af; padding: 4px;">
+                  已跳过/已顺延
+                </div>
+              </div>
+            </div>
+            
+            <div v-if="day.plans.length === 0" class="empty-plan">
+              暂无计划
+            </div>
+          </template>
         </div>
       </div>
     </div>
@@ -169,11 +178,21 @@ const isOverdue = (date: string) => {
   box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.2);
 }
 
+.day-column.locked {
+  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
+  border-color: #f59e0b;
+  opacity: 0.85;
+}
+
 .day-header {
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   color: white;
   padding: 12px;
   text-align: center;
+}
+
+.day-header.locked-header {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
 }
 
 .day-weekday {
@@ -195,9 +214,40 @@ const isOverdue = (date: string) => {
   font-size: 11px;
 }
 
+.locked-badge {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.3);
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
 .day-plans {
   padding: 12px;
   min-height: 150px;
+}
+
+.locked-notice {
+  text-align: center;
+  padding: 30px 10px;
+}
+
+.locked-icon {
+  font-size: 32px;
+  margin-bottom: 8px;
+}
+
+.locked-text {
+  font-size: 14px;
+  font-weight: 600;
+  color: #92400e;
+  margin-bottom: 4px;
+}
+
+.locked-hint {
+  font-size: 12px;
+  color: #b45309;
 }
 
 .plan-card {
